@@ -16,6 +16,8 @@ model User {
   sessions Session[]
   courses Course[]
   documents Document[]
+  lectures Lecture[]
+  challengeAttempts ChallengeAttempt[]
 }
 
 model Course {
@@ -26,7 +28,50 @@ model Course {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
   document Document?
+  chats CourseChat[]
+  lectures Lecture[]
   @@unique([userId, code])
+}
+
+model CourseChat {
+  id String @id @default(uuid())
+  courseId String
+  title String @default("New conversation")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  summary String @default("")
+  summarizedThrough Int @default(0)
+  busyUntil DateTime?
+  messages ChatMessage[]
+  quizzes Quiz[]
+  @@index([courseId, updatedAt, id])
+}
+
+model ChatMessage {
+  id Int @id @default(autoincrement())
+  chatId String
+  chat CourseChat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  role String
+  text String
+  pages Int[] @default([])
+  quizId String? @unique
+  quiz Quiz? @relation(fields: [quizId], references: [id], onDelete: SetNull)
+  createdAt DateTime @default(now())
+  @@index([chatId, id])
+}
+
+model Quiz {
+  id String @id @default(uuid())
+  chatId String
+  chat CourseChat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  title String
+  questions Json
+  state Json
+  revision Int @default(0)
+  createdAt DateTime @default(now())
+  message ChatMessage?
+  @@index([chatId])
 }
 
 model Document {
@@ -40,7 +85,43 @@ model Document {
   pageCount Int
   schemePages Int[] @default([])
   schemePdf Bytes?
+  isPublic Boolean @default(false)
+  sourceDocumentId String?
+  courseName String?
+  courseCode String?
   createdAt DateTime @default(now())
+  challenges WeeklyChallenge[]
+  @@index([userId])
+  @@index([isPublic, createdAt, id])
+  @@unique([userId, sourceDocumentId])
+}
+
+model WeeklyChallenge {
+  id String @id @default(uuid())
+  documentId String
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  startsAt DateTime
+  endsAt DateTime
+  questions Json @default("[]")
+  generatingUntil DateTime?
+  attempts ChallengeAttempt[]
+  @@unique([documentId, startsAt])
+}
+
+model ChallengeAttempt {
+  id String @id @default(uuid())
+  challengeId String
+  challenge WeeklyChallenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  state Json
+  revision Int @default(0)
+  score Int @default(0)
+  deadline DateTime
+  finishedAt DateTime?
+  createdAt DateTime @default(now())
+  @@unique([challengeId, userId])
+  @@index([challengeId, score(sort: Desc)])
   @@index([userId])
 }
 
@@ -53,4 +134,22 @@ model Session {
   createdAt DateTime @default(now())
   @@index([userId])
   @@index([expiresAt])
+}
+
+model Lecture {
+  id String @id @default(uuid())
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  courseId String?
+  course Course? @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  transcript String @default("")
+  notes String @default("")
+  equations String @default("")
+  processedLength Int @default(0)
+  durationMs Int @default(0)
+  streamLease DateTime?
+  endedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+  @@index([userId, createdAt])
 }

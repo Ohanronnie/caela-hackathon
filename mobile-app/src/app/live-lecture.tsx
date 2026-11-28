@@ -1,7 +1,19 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { router, Stack } from "expo-router";
+import {
+  router,
+  Stack,
+  useLocalSearchParams,
+  usePreventRemove,
+} from "expo-router";
 import { useEffect, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  ScrollView,
+  Share,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, {
   cancelAnimation,
@@ -13,17 +25,35 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { Text } from "@/components/text";
+import { ChatMarkdown } from "@/components/chat-markdown";
+import { LectureAudioPlayer } from "@/components/lecture-audio-player";
+import { useLectureRecorder } from "@/hooks/use-lecture-recorder";
+import { savedLectures, type LectureSummary } from "@/lib/lecture-stream";
+import { useCourses } from "@/providers/courses-provider";
 
-const sections = ["Transcript", "Equations", "Notes"] as const;
+const sections = ["Transcript", "Notes"] as const;
 type Section = (typeof sections)[number];
 
 export default function LiveLecture() {
   const insets = useSafeAreaInsets();
   const [section, setSection] = useState<Section>("Transcript");
-  const [started, setStarted] = useState(false);
-  const [running, setRunning] = useState(false);
-  const [finished, setFinished] = useState(false);
-  const [seconds, setSeconds] = useState(0);
+  const [audioPart, setAudioPart] = useState(0);
+  const [leaving, setLeaving] = useState(false);
+  const recording = useLectureRecorder();
+  const { recorder, status, transcript, interim, notes, error, processing } =
+    recording;
+  const [recent, setRecent] = useState<LectureSummary[]>([]);
+  const { courses } = useCourses();
+  const { courseId: selectedCourseId, lectureId: selectedLectureId } =
+    useLocalSearchParams<{
+      courseId?: string;
+      lectureId?: string;
+    }>();
+  const running = status === "recording";
+  const finished = status === "finished";
+  const started = !!recording.lectureId;
+  const busy = status === "connecting" || status === "finishing";
+  const seconds = Math.floor(recording.durationMs / 1000);
   const pulse = useSharedValue(0);
   const reducedMotion = useReducedMotion();
   const pulsing = !started || running;
@@ -61,10 +91,62 @@ export default function LiveLecture() {
   });
 
   useEffect(() => {
-    if (!running) return;
-    const interval = setInterval(() => setSeconds((value) => value + 1), 1000);
-    return () => clearInterval(interval);
-  }, [running]);
+    let mounted = true;
+    if (selectedLectureId) {
+      void recorder.load(selectedLectureId);
+      return () => {
+        mounted = false;
+      };
+    }
+    savedLectures()
+      .then((lectures) => {
+        if (!mounted) return;
+        setRecent(
+          lectures
+            .filter((lecture) => lecture.course?.id === selectedCourseId)
+            .slice(0, 5),
+        );
+        const unfinished = lectures.find(
+          (lecture) =>
+            !lecture.endedAt &&
+            (!selectedCourseId || lecture.course?.id === selectedCourseId),
+        );
+        if (unfinished) {
+          void recorder.load(unfinished.id).then(() => {
+            if (mounted && recorder.state.status === "paused")
+              void recorder.start();
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [recorder, selectedCourseId, selectedLectureId]);
+
+  usePreventRemove(!leaving && (running || busy), ({ repeat }) => {
+    Alert.alert(
+      "Leave this lecture?",
+      "Your saved transcript will remain available.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Save and leave",
+          onPress: () => {
+            void recorder.pause().then(() => {
+              setLeaving(true);
+              repeat();
+            });
+          },
+        },
+      ],
+    );
+  });
+
+  function goBack() {
+    if (router.canGoBack()) router.back();
+    else router.replace("/(tabs)");
+  }
 
   const time = `${Math.floor(seconds / 60)
     .toString()
@@ -73,18 +155,19 @@ export default function LiveLecture() {
   return (
     <View style={{ flex: 1, backgroundColor: "#090D19" }}>
       <Stack.Screen
-        options={{ statusBarStyle: "light", gestureEnabled: !running }}
+        options={{
+          statusBarStyle: "light",
+          gestureEnabled: true,
+          headerBackButtonMenuEnabled: false,
+        }}
       />
-      <ScrollView
-        contentContainerStyle={{ flexGrow: 1 }}
-        showsVerticalScrollIndicator={false}
-      >
+      <View className="flex-1">
         <View style={{ paddingTop: insets.top + 12 }} className="px-6 pb-7">
           <View className="flex-row items-center justify-between">
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Back to home"
-              onPress={() => router.back()}
+              onPress={goBack}
               className="h-11 w-11 rounded-full border border-[#FFFFFF20] items-center justify-center"
             >
               <Ionicons name="chevron-back" size={22} color="white" />
@@ -95,22 +178,31 @@ export default function LiveLecture() {
               />
               <Text className="text-[#D7CBEF] text-xs font-semibold">
                 {finished
-                  ? "Preview ended"
-                  : running
-                    ? "Preview running"
-                    : started
-                      ? "Preview paused"
-                      : "Session preview"}
+                  ? "Lecture saved"
+                  : status === "connecting"
+                    ? "Connecting…"
+                    : status === "finishing"
+                      ? "Finishing…"
+                      : recording.reconnecting
+                        ? "Reconnecting…"
+                        : running
+                          ? "Recording"
+                          : started
+                            ? "Paused"
+                            : "Ready to record"}
               </Text>
             </View>
             <View className="w-11" />
           </View>
-          <View className="items-center mt-7 gap-2">
-            <Text className="text-white text-[26px] font-semibold">
-              New lecture
-            </Text>
-            <Text className="text-[#A29AB5] text-sm">
-              Live transcript · Equations · Study notes
+          <View className="items-center mt-7">
+            <Text
+              numberOfLines={2}
+              className="text-white text-[24px] font-semibold text-center"
+            >
+              {courses.find(
+                (course) =>
+                  course.id === (recording.courseId ?? selectedCourseId),
+              )?.name ?? "New lecture"}
             </Text>
           </View>
           <View
@@ -178,8 +270,8 @@ export default function LiveLecture() {
         </View>
 
         <View
-          className="flex-1 rounded-t-[36px] bg-[#F5F6FB] px-6 pt-7"
-          style={{ paddingBottom: Math.max(insets.bottom, 24) }}
+          className="flex-1 rounded-t-[36px] bg-[#F5F6FB] px-6 pt-4"
+          style={{ minHeight: 0, paddingBottom: Math.max(insets.bottom, 16) }}
         >
           <View
             className="flex-row bg-[#EAE7F1] p-1 rounded-full"
@@ -202,17 +294,92 @@ export default function LiveLecture() {
             ))}
           </View>
 
-          <View className="min-h-56 py-7">
-            {!started ? (
+          <ScrollView
+            key={section}
+            style={{ flex: 1 }}
+            contentContainerStyle={{ flexGrow: 1, paddingVertical: 16 }}
+            bounces={false}
+            overScrollMode="never"
+          >
+            {!running && !busy && recording.recordings.length ? (
+              <View>
+                {recording.recordings.length > 1 ? (
+                  <View className="flex-row flex-wrap gap-2 mb-3">
+                    {recording.recordings.map((path, index) => (
+                      <Pressable
+                        key={path}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: audioPart === index }}
+                        onPress={() => setAudioPart(index)}
+                        className={`min-h-11 px-3 rounded-full items-center justify-center ${audioPart === index ? "bg-primary" : "bg-[#EBE4FF]"}`}
+                      >
+                        <Text
+                          className={
+                            audioPart === index
+                              ? "text-white font-semibold"
+                              : "text-primary font-semibold"
+                          }
+                        >
+                          Part {index + 1}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                ) : null}
+                <LectureAudioPlayer
+                  key={
+                    recording.recordings[audioPart] ?? recording.recordings[0]
+                  }
+                  uri={
+                    recording.recordings[audioPart] ?? recording.recordings[0]!
+                  }
+                  label={
+                    recording.recordings.length > 1
+                      ? `Lecture audio · Part ${audioPart + 1}`
+                      : "Lecture audio"
+                  }
+                />
+              </View>
+            ) : null}
+            {error ? (
+              <Text accessibilityRole="alert" className="text-red-700 mb-3">
+                {error}
+              </Text>
+            ) : null}
+            {processing && section !== "Transcript" ? (
+              <View className="flex-row items-center gap-2 mb-4">
+                <ActivityIndicator size="small" color="#7848FF" />
+                <Text className="text-primary text-sm">
+                  Updating {section.toLowerCase()}…
+                </Text>
+              </View>
+            ) : null}
+            {section === "Transcript" && (transcript || interim) ? (
+              <View className="gap-2">
+                {transcript ? (
+                  <Text
+                    selectable
+                    className="text-[17px] leading-6 text-zinc-800"
+                  >
+                    {transcript}
+                  </Text>
+                ) : null}
+                {interim ? (
+                  <Text className="text-[17px] leading-6 text-zinc-500">
+                    {interim}
+                  </Text>
+                ) : null}
+              </View>
+            ) : section === "Notes" && notes ? (
+              <ChatMarkdown>{notes}</ChatMarkdown>
+            ) : (
               <View className="items-center justify-center flex-1 gap-4 py-6">
                 <View className="w-12 h-12 bg-[#EBE4FF] rounded-2xl items-center justify-center">
                   <Ionicons
                     name={
-                      section === "Equations"
-                        ? "calculator-outline"
-                        : section === "Notes"
-                          ? "document-text-outline"
-                          : "reader-outline"
+                      section === "Notes"
+                        ? "document-text-outline"
+                        : "reader-outline"
                     }
                     size={25}
                     color="#7848FF"
@@ -220,61 +387,122 @@ export default function LiveLecture() {
                 </View>
                 <Text className="text-[#635875] text-center font-semibold">
                   {section === "Transcript"
-                    ? "Your lecture, word for word"
-                    : section === "Equations"
-                      ? "Spoken math, made readable"
-                      : "Clear notes for after class"}
+                    ? finished && !transcript
+                      ? "No speech detected in this recording"
+                      : running
+                        ? "Listening…"
+                        : "Your lecture, word for word"
+                    : finished
+                      ? "No study notes generated"
+                      : "Notes appear as you speak"}
                 </Text>
-              </View>
-            ) : (
-              <View className="gap-4">
-                <Text className="text-xs font-semibold text-zinc-400">
-                  SAMPLE {section.toUpperCase()}
-                </Text>
-                {section === "Transcript" ? (
-                  <>
-                    <Text className="text-xs font-semibold text-primary">
-                      00:00
-                    </Text>
-                    <Text className="text-[17px] leading-8 text-zinc-800">
-                      For a right triangle, the square of the hypotenuse equals
-                      the sum of the squares of the other two sides.
-                    </Text>
-                  </>
-                ) : section === "Equations" ? (
-                  <View className="bg-white rounded-2xl p-6 gap-3 border border-[#EAE5F2]">
-                    <Text className="text-xs text-zinc-500">
-                      Pythagorean theorem
-                    </Text>
-                    <Text className="text-[28px] font-semibold text-primary text-center">
-                      a² + b² = c²
-                    </Text>
-                  </View>
-                ) : (
-                  <View className="gap-3">
-                    <Text className="text-lg font-bold">
-                      The Pythagorean theorem
-                    </Text>
-                    <Text className="text-base leading-7 text-zinc-600">
-                      Use this relationship to find a missing side in a right
-                      triangle. Here, c is the hypotenuse, and a and b are the
-                      two shorter sides.
-                    </Text>
-                  </View>
-                )}
               </View>
             )}
-          </View>
+            {!started && recent.length ? (
+              <View className="gap-2 mb-6">
+                <Text className="font-semibold text-zinc-800 mb-1">
+                  Saved lectures
+                </Text>
+                {recent.map((lecture) => (
+                  <Pressable
+                    key={lecture.id}
+                    accessibilityRole="button"
+                    disabled={busy}
+                    onPress={() => {
+                      void recorder.load(lecture.id);
+                    }}
+                    className="flex-row items-center justify-between py-3 border-b border-[#EAE5F2]"
+                  >
+                    <Text className="text-zinc-700">
+                      {lecture.course ? `${lecture.course.code} · ` : ""}
+                      {new Date(lecture.createdAt).toLocaleString(undefined, {
+                        month: "short",
+                        day: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </Text>
+                    <Text className="text-primary font-semibold">
+                      {lecture.endedAt ? "Open" : "Resume"}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
 
-          <View className="flex-row items-center gap-3 mt-auto pt-3">
+            {finished && transcript ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  void Share.share({
+                    message: [transcript, notes && `Study notes\n${notes}`]
+                      .filter(Boolean)
+                      .join("\n\n"),
+                  }).catch(() => {});
+                }}
+                className="min-h-11 items-center justify-center mb-3"
+              >
+                <Text className="text-primary font-semibold">
+                  Share lecture
+                </Text>
+              </Pressable>
+            ) : null}
+
+            {!running && !busy
+              ? recording.recordings.map((path, index) => (
+                  <Pressable
+                    key={path}
+                    accessibilityRole="button"
+                    className="min-h-11 items-center justify-center mb-2"
+                    onPress={() => {
+                      void import("expo-sharing")
+                        .then(async (sharing) => {
+                          if (!(await sharing.isAvailableAsync()))
+                            throw new Error(
+                              "Audio sharing is unavailable on this device.",
+                            );
+                          await sharing.shareAsync(
+                            path.startsWith("file://")
+                              ? path
+                              : `file://${path}`,
+                            {
+                              mimeType: path.endsWith(".wav")
+                                ? "audio/wav"
+                                : "audio/mp4",
+                              UTI: path.endsWith(".wav")
+                                ? "com.microsoft.waveform-audio"
+                                : "public.mpeg-4-audio",
+                            },
+                          );
+                        })
+                        .catch((cause: unknown) =>
+                          Alert.alert(
+                            "Could not share recording",
+                            cause instanceof Error
+                              ? cause.message
+                              : "Please try again.",
+                          ),
+                        );
+                    }}
+                  >
+                    <Text className="text-primary font-semibold">
+                      {recording.recordings.length === 1
+                        ? "Share audio recording"
+                        : `Share audio recording ${index + 1}`}
+                    </Text>
+                  </Pressable>
+                ))
+              : null}
+          </ScrollView>
+
+          <View className="flex-row items-center gap-3 pt-3">
             {started && !finished ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="End preview"
+                accessibilityLabel="End lecture"
+                disabled={busy}
                 onPress={() => {
-                  setRunning(false);
-                  setFinished(true);
-                  setSection("Notes");
+                  void recorder.stop();
                 }}
                 className="w-14 h-14 rounded-full border border-[#DED7EA] items-center justify-center"
               >
@@ -283,42 +511,51 @@ export default function LiveLecture() {
             ) : null}
             <Pressable
               accessibilityRole="button"
+              disabled={busy || (!started && !selectedCourseId)}
               onPress={() => {
                 if (finished) {
                   router.back();
                   return;
                 }
-                setStarted(true);
-                setRunning(!running);
+                if (running) void recorder.pause();
+                else void recorder.start(selectedCourseId);
               }}
-              className="flex-1 bg-primary rounded-full min-h-14 flex-row items-center justify-center gap-2 px-5 py-4 active:opacity-80"
+              className={`flex-1 bg-primary rounded-full min-h-14 flex-row items-center justify-center gap-2 px-5 py-4 ${busy || (!started && !selectedCourseId) ? "opacity-50" : "active:opacity-80"}`}
             >
-              <Ionicons
-                name={
-                  finished
-                    ? "checkmark"
-                    : running
-                      ? "pause"
-                      : started
-                        ? "play"
-                        : "mic-outline"
-                }
-                size={21}
-                color="white"
-              />
+              {busy ? (
+                <ActivityIndicator color="white" />
+              ) : (
+                <Ionicons
+                  name={
+                    finished
+                      ? "checkmark"
+                      : running
+                        ? "pause"
+                        : started
+                          ? "play"
+                          : "mic-outline"
+                  }
+                  size={21}
+                  color="white"
+                />
+              )}
               <Text className="font-semibold text-white text-base">
                 {finished
                   ? "Done"
-                  : running
-                    ? "Pause"
-                    : started
-                      ? "Resume preview"
-                      : "Start preview"}
+                  : status === "connecting"
+                    ? "Connecting…"
+                    : status === "finishing"
+                      ? "Saving lecture…"
+                      : running
+                        ? "Pause"
+                        : started
+                          ? "Resume recording"
+                          : "Start recording"}
               </Text>
             </Pressable>
           </View>
         </View>
-      </ScrollView>
+      </View>
     </View>
   );
 }

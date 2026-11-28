@@ -144,7 +144,9 @@ export function FluidTabBar({
               <Pressable
                 key={route.key}
                 accessibilityRole="tab"
-                accessibilityLabel={create ? "Create a study session" : title}
+                accessibilityLabel={
+                  create ? "Add course or lecture audio" : title
+                }
                 accessibilityState={{ selected: active }}
                 onPress={() => select(index)}
                 onLongPress={() =>

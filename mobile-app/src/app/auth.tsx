@@ -69,11 +69,13 @@ export default function Auth() {
   return (
     <KeyboardAvoidingView
       style={{ flex: 1, backgroundColor: "#090D19" }}
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
+      behavior={Platform.OS === "android" ? "height" : undefined}
     >
       <Stack.Screen options={{ statusBarStyle: "light" }} />
       <ScrollView
+        style={{ flex: 1 }}
         contentContainerStyle={{ flexGrow: 1 }}
+        automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         bounces={false}
@@ -203,16 +205,6 @@ export default function Auth() {
                 </Text>
               </Pressable>
             </View>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => router.replace("./(tabs)")}
-              disabled={busy}
-              className="min-h-11 items-center justify-center"
-            >
-              <Text className="text-zinc-500 text-sm font-semibold">
-                Explore Caela
-              </Text>
-            </Pressable>
           </View>
         </View>
       </ScrollView>

@@ -1,44 +1,71 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
 import { useState } from "react";
-import { Pressable, TextInput, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { Text } from "@/components/text";
 import { StudyScreen } from "@/components/study-ui";
+import { CreateCourseModal } from "@/components/create-course-modal";
+import { LectureCourseModal } from "@/components/lecture-course-modal";
+import { useAuth } from "@/providers/auth-provider";
 
 export default function Create() {
-  const [title, setTitle] = useState("");
+  const { user } = useAuth();
+  const [creatingCourse, setCreatingCourse] = useState(false);
+  const [selectingLectureCourse, setSelectingLectureCourse] = useState(false);
   return (
-    <StudyScreen title="New session">
-      <View className="bg-[#F2EDFF] rounded-3xl p-7 items-center">
-        <Ionicons name="chatbubbles-outline" size={56} color="#7848FF" />
-      </View>
-      <View className="gap-3">
-        <Text className="font-semibold">Topic</Text>
-        <View className="h-14 justify-center rounded-2xl border border-zinc-200 px-4">
-          <TextInput
-            value={title}
-            onChangeText={setTitle}
-            placeholder="What are you studying?"
-            accessibilityLabel="Study topic"
-            className="text-[16px] font-sans p-0"
-            returnKeyType="done"
-          />
-        </View>
-      </View>
-      <Pressable
-        accessibilityRole="button"
-        disabled={!title.trim()}
-        onPress={() => {
-          router.navigate({
-            pathname: "./chats",
-            params: { title: title.trim() },
-          });
-          setTitle("");
+    <>
+      <StudyScreen title="Add new">
+        <Pressable
+          accessibilityRole="button"
+          onPress={() =>
+            user ? setCreatingCourse(true) : router.push("/auth")
+          }
+          className="rounded-[28px] bg-[#F2EDFF] p-6 gap-8 active:opacity-70"
+        >
+          <View className="h-16 w-16 rounded-[22px] bg-white items-center justify-center">
+            <Ionicons name="book-outline" size={32} color="#7848FF" />
+          </View>
+          <View className="flex-row items-center gap-4">
+            <Text className="flex-1 text-2xl font-bold text-[#252522]">
+              Add a new course
+            </Text>
+            <Ionicons name="arrow-forward" size={24} color="#7848FF" />
+          </View>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() =>
+            user ? setSelectingLectureCourse(true) : router.push("/auth")
+          }
+          className="rounded-[28px] bg-[#EAF5F0] p-6 gap-8 active:opacity-70"
+        >
+          <View className="h-16 w-16 rounded-[22px] bg-white items-center justify-center">
+            <Ionicons name="mic-outline" size={32} color="#28745A" />
+          </View>
+          <View className="flex-row items-center gap-4">
+            <Text className="flex-1 text-2xl font-bold text-[#252522]">
+              Add lecture audio
+            </Text>
+            <Ionicons name="arrow-forward" size={24} color="#28745A" />
+          </View>
+        </Pressable>
+      </StudyScreen>
+      <CreateCourseModal
+        visible={creatingCourse}
+        onClose={() => setCreatingCourse(false)}
+      />
+      <LectureCourseModal
+        visible={selectingLectureCourse}
+        onClose={() => setSelectingLectureCourse(false)}
+        onSelect={(courseId) => {
+          setSelectingLectureCourse(false);
+          router.push({ pathname: "/live-lecture", params: { courseId } });
         }}
-        className="bg-primary rounded-full items-center py-4 disabled:opacity-40"
-      >
-        <Text className="text-base font-semibold text-white">Create chat</Text>
-      </Pressable>
-    </StudyScreen>
+        onCreate={() => {
+          setSelectingLectureCourse(false);
+          setCreatingCourse(true);
+        }}
+      />
+    </>
   );
 }

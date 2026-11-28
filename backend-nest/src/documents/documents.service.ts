@@ -12,10 +12,133 @@ import { promisify } from 'node:util';
 import { PrismaService } from '../prisma.service';
 
 const execute = promisify(execFile);
+export const documentFields = {
+  id: true,
+  name: true,
+  pageCount: true,
+  schemePages: true,
+  isPublic: true,
+  sourceDocumentId: true,
+  courseName: true,
+  courseCode: true,
+  course: { select: { name: true, code: true } },
+} as const;
 
 @Injectable()
 export class DocumentsService {
   constructor(private readonly db: PrismaService) {}
+
+  list(userId: string) {
+    return this.db.document.findMany({
+      where: { userId },
+      select: documentFields,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
+  }
+
+  async detail(id: string, userId: string | null) {
+    const document = await this.db.document.findFirst({
+      where: userId === null ? { id, isPublic: true } : { id, userId },
+      select: documentFields,
+    });
+    if (!document) throw new NotFoundException('Document not found.');
+    let source = document;
+    const visited = new Set<string>();
+    while (source.sourceDocumentId && !visited.has(source.id)) {
+      visited.add(source.id);
+      const parent = await this.db.document.findFirst({
+        where: { id: source.sourceDocumentId },
+        select: documentFields,
+      });
+      if (!parent) return { ...document, challengeDocumentId: null };
+      source = parent;
+    }
+    return {
+      ...document,
+      challengeDocumentId:
+        source.isPublic && !visited.has(source.id) ? source.id : null,
+    };
+  }
+
+  search(query: string, cursor?: string) {
+    const term = query.trim().slice(0, 120);
+    return this.db.document.findMany({
+      where: {
+        isPublic: true,
+        ...(term
+          ? {
+              OR: [
+                { name: { contains: term, mode: 'insensitive' as const } },
+                {
+                  courseName: { contains: term, mode: 'insensitive' as const },
+                },
+                {
+                  courseCode: { contains: term, mode: 'insensitive' as const },
+                },
+                {
+                  course: {
+                    name: { contains: term, mode: 'insensitive' as const },
+                  },
+                },
+                {
+                  course: {
+                    code: { contains: term, mode: 'insensitive' as const },
+                  },
+                },
+              ],
+            }
+          : {}),
+      },
+      select: documentFields,
+      take: 30,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
+  }
+
+  async published(id: string) {
+    const document = await this.db.document.findFirst({
+      where: { id, isPublic: true },
+      include: { course: { select: { name: true, code: true } } },
+    });
+    if (!document) throw new NotFoundException('Public document not found.');
+    return document;
+  }
+
+  async visibility(id: string, userId: string, isPublic: boolean) {
+    await this.owned(id, userId);
+    await this.db.document.update({
+      where: { id },
+      data: { isPublic },
+      select: documentFields,
+    });
+    return this.detail(id, userId);
+  }
+
+  async import(id: string, userId: string) {
+    const source = await this.published(id);
+    if (source.userId === userId)
+      return this.db.document.findUniqueOrThrow({
+        where: { id },
+        select: documentFields,
+      });
+    return this.db.document.upsert({
+      where: { userId_sourceDocumentId: { userId, sourceDocumentId: id } },
+      update: {},
+      create: {
+        userId,
+        sourceDocumentId: id,
+        name: source.name,
+        original: source.original,
+        pageCount: source.pageCount,
+        schemePages: source.schemePages,
+        schemePdf: source.schemePdf,
+        courseName: source.course?.name ?? source.courseName,
+        courseCode: source.course?.code ?? source.courseCode,
+      },
+      select: documentFields,
+    });
+  }
 
   async prepare(file?: Express.Multer.File) {
     if (!file || !file.buffer.subarray(0, 1024).includes(Buffer.from('%PDF-')))
@@ -70,8 +193,14 @@ export class DocumentsService {
     };
   }
 
-  async preview(id: string, userId: string, page: number, large: boolean) {
-    const document = await this.owned(id, userId);
+  async preview(
+    id: string,
+    userId: string | null,
+    page: number,
+    large: boolean,
+  ) {
+    const document =
+      userId === null ? await this.published(id) : await this.owned(id, userId);
     if (page < 1 || page > document.pageCount)
       throw new BadRequestException('Page is outside this document.');
     const directory = await mkdtemp(join(tmpdir(), 'caela-preview-'));

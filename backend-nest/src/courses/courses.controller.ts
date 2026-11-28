@@ -3,7 +3,6 @@ import {
   ConflictException,
   Controller,
   Get,
-  Headers,
   Post,
   BadRequestException,
   UploadedFile,
@@ -20,7 +19,7 @@ import {
   ArrayMinSize,
 } from 'class-validator';
 import { DocumentsService } from '../documents/documents.service';
-import { AuthService } from '../auth/auth.service';
+import { CurrentUserId } from '../auth/auth.decorators';
 import { PrismaService } from '../prisma.service';
 import { Prisma } from '../generated/prisma/client';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -70,14 +69,12 @@ const fields = {
 @Controller('courses')
 export class CoursesController {
   constructor(
-    private readonly auth: AuthService,
     private readonly db: PrismaService,
     private readonly documents: DocumentsService,
   ) {}
 
   @Get()
-  async list(@Headers('authorization') header?: string) {
-    const { userId } = await this.auth.authenticate(header);
+  async list(@CurrentUserId() userId: string) {
     return this.db.course.findMany({
       where: { userId },
       select: fields,
@@ -94,9 +91,8 @@ export class CoursesController {
   async create(
     @Body() input: CreateCourseDto,
     @UploadedFile() file: Express.Multer.File | undefined,
-    @Headers('authorization') header?: string,
+    @CurrentUserId() userId: string,
   ) {
-    const { userId } = await this.auth.authenticate(header);
     if (!!file !== !!input.schemePages)
       throw new BadRequestException(
         'Attach a PDF and select its scheme-of-work pages.',

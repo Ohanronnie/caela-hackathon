@@ -3,7 +3,14 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
-import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import {
+  createHash,
+  randomBytes,
+  randomUUID,
+  scrypt,
+  timingSafeEqual,
+} from 'node:crypto';
+import { JwtService } from '@nestjs/jwt';
 import { promisify } from 'node:util';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma.service';
@@ -16,7 +23,10 @@ const digest = (token: string) =>
 
 @Injectable()
 export class AuthService {
-  constructor(private readonly db: PrismaService) {}
+  constructor(
+    private readonly db: PrismaService,
+    private readonly jwt: JwtService,
+  ) {}
 
   async register(input: RegisterDto) {
     const salt = randomBytes(16).toString('hex');
@@ -67,30 +77,50 @@ export class AuthService {
     db: Prisma.TransactionClient,
     user: { id: string; email: string; createdAt: Date },
   ) {
-    const accessToken = randomBytes(32).toString('base64url');
-    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    const exp = Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60;
+    const accessToken = await this.jwt.signAsync({
+      sub: user.id,
+      jti: randomUUID(),
+      exp,
+    });
+    const expiresAt = new Date(exp * 1000);
     await db.session.create({
       data: { tokenHash: digest(accessToken), userId: user.id, expiresAt },
     });
     return { user, accessToken, expiresAt };
   }
 
-  async authenticate(header?: string) {
-    const match = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(header ?? '');
-    if (!match) throw new UnauthorizedException('Sign in to continue.');
+  async authenticate(token: string) {
+    let payload: { sub: string; jti: string; exp: number };
+    try {
+      payload = await this.jwt.verifyAsync(token);
+      if (
+        typeof payload.sub !== 'string' ||
+        typeof payload.jti !== 'string' ||
+        typeof payload.exp !== 'number'
+      )
+        throw new Error('Invalid claims');
+    } catch {
+      throw new UnauthorizedException(
+        'Your session has expired. Sign in again.',
+      );
+    }
     const session = await this.db.session.findUnique({
-      where: { tokenHash: digest(match[1]) },
+      where: { tokenHash: digest(token) },
       include: { user: { select: publicUser } },
     });
-    if (!session || session.expiresAt <= new Date())
+    if (
+      !session ||
+      session.userId !== payload.sub ||
+      session.expiresAt <= new Date()
+    )
       throw new UnauthorizedException(
         'Your session has expired. Sign in again.',
       );
     return session;
   }
 
-  async logout(header?: string) {
-    const session = await this.authenticate(header);
-    await this.db.session.deleteMany({ where: { id: session.id } });
+  async logout(sessionId: string) {
+    await this.db.session.deleteMany({ where: { id: sessionId } });
   }
 }

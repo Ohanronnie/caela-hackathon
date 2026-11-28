@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Headers, HttpCode, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
+import { CurrentSession, Public, type AuthSession } from './auth.decorators';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
 import { LoginDto, RegisterDto } from './credentials.dto';
@@ -8,12 +9,14 @@ export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
   @Post('register')
+  @Public()
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   register(@Body() input: RegisterDto) {
     return this.auth.register(input);
   }
 
   @Post('login')
+  @Public()
   @HttpCode(200)
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   login(@Body() input: LoginDto) {
@@ -21,13 +24,13 @@ export class AuthController {
   }
 
   @Get('me')
-  async me(@Headers('authorization') header?: string) {
-    return (await this.auth.authenticate(header)).user;
+  me(@CurrentSession() session: AuthSession) {
+    return session.user;
   }
 
   @Post('logout')
   @HttpCode(204)
-  logout(@Headers('authorization') header?: string) {
-    return this.auth.logout(header);
+  logout(@CurrentSession() session: AuthSession) {
+    return this.auth.logout(session.id);
   }
 }

@@ -11,9 +11,7 @@ async function bootstrap() {
       forbidNonWhitelisted: true,
     }),
   );
-  app.enableCors({
-    origin: (process.env.CORS_ORIGINS ?? 'http://localhost:8081').split(','),
-  });
+  app.enableCors({ origin: '*' });
   app.enableShutdownHooks();
   await app.listen(process.env.PORT ?? 3000);
 }

@@ -1,42 +1,46 @@
-import { useLocalSearchParams, router } from "expo-router";
+import { router } from "expo-router";
 import { Pressable, View } from "react-native";
 import { Text } from "@/components/text";
-import { chats, StudyRow, StudyScreen } from "@/components/study-ui";
+import { StudyRow, StudyScreen } from "@/components/study-ui";
+import { useCourses } from "@/providers/courses-provider";
 
 export default function Chats() {
-  const { title } = useLocalSearchParams<{ title?: string }>();
+  const { courses, loading } = useCourses();
   return (
     <StudyScreen
       title="Chats"
       action={
         <Pressable
           accessibilityRole="button"
-          onPress={() => router.navigate("./create")}
+          onPress={() => router.navigate("./library")}
           className="min-h-11 justify-center"
         >
-          <Text className="font-semibold text-primary">New chat</Text>
+          <Text className="font-semibold text-primary">Library</Text>
         </Pressable>
       }
     >
-      {title ? (
-        <View className="bg-[#F2EDFF] p-6 rounded-3xl gap-4">
-          <Text className="text-xl font-bold">{title}</Text>
-          <Text className="text-zinc-500">No messages yet.</Text>
-          <Pressable
-            onPress={() => router.setParams({ title: "" })}
-            accessibilityRole="button"
-          >
-            <Text className="font-semibold text-primary">All chats</Text>
-          </Pressable>
-        </View>
-      ) : (
-        chats.map((chat) => (
-          <StudyRow
-            key={chat.title}
-            {...chat}
-            onPress={() => router.setParams({ title: chat.title })}
-          />
+      {loading ? (
+        <Text>Loading courses…</Text>
+      ) : courses.length ? (
+        courses.map((course) => (
+          <View key={course.id}>
+            <StudyRow
+              title={course.name}
+              source={course.code}
+              book
+              onPress={() =>
+                router.push({
+                  pathname: "/chat",
+                  params: { course: course.id },
+                })
+              }
+            />
+          </View>
         ))
+      ) : (
+        <Text className="text-zinc-500">
+          Add a course in your library to start a chat.
+        </Text>
       )}
     </StudyScreen>
   );

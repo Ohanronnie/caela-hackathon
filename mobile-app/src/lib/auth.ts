@@ -6,20 +6,22 @@ export type User = { id: string; email: string; createdAt: string };
 type AuthResult = { user: User; accessToken: string; expiresAt: string };
 export const baseUrl = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, "");
 const key = "caela.session";
-let webToken: string | null = null;
 
 export const tokenStore = {
-  get: () =>
-    Platform.OS === "web"
-      ? Promise.resolve(webToken)
-      : SecureStore.getItemAsync(key),
+  get: async () => {
+    if (Platform.OS !== "web") return SecureStore.getItemAsync(key);
+    if (typeof window === "undefined") return null;
+    return window.localStorage.getItem(key);
+  },
   set: async (token: string) => {
-    if (Platform.OS === "web") webToken = token;
-    else await SecureStore.setItemAsync(key, token);
+    if (Platform.OS === "web") {
+      window.localStorage.setItem(key, token);
+    } else await SecureStore.setItemAsync(key, token);
   },
   clear: async () => {
-    if (Platform.OS === "web") webToken = null;
-    else await SecureStore.deleteItemAsync(key);
+    if (Platform.OS === "web") {
+      window.localStorage.removeItem(key);
+    } else await SecureStore.deleteItemAsync(key);
   },
 };
 
@@ -37,6 +39,7 @@ export async function request<T>(
   method: string,
   body?: unknown,
   token?: string,
+  timeoutMs?: number,
 ): Promise<T> {
   if (!baseUrl)
     throw new Error("Set EXPO_PUBLIC_API_URL to your Caela backend address.");
@@ -56,7 +59,9 @@ export async function request<T>(
           : body === undefined
             ? undefined
             : JSON.stringify(body),
-      signal: AbortSignal.timeout(body instanceof FormData ? 60000 : 15000),
+      signal: AbortSignal.timeout(
+        timeoutMs ?? (body instanceof FormData ? 60000 : 15000),
+      ),
     });
   } catch (error) {
     if (__DEV__) console.error(`Caela ${method} ${path} failed`, error);

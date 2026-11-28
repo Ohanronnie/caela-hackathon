@@ -20,17 +20,21 @@
     "expo-linking": "~58.0.17",
     "expo-router": "~58.0.33",
     "expo-secure-store": "~58.0.3",
+    "expo-sharing": "~58.0.24",
+    "expo-speech-recognition": "^58.0.1",
     "expo-splash-screen": "~58.0.15",
     "expo-status-bar": "~58.0.5",
     "expo-symbols": "~58.0.5",
     "expo-system-ui": "~58.0.7",
     "expo-web-browser": "~58.1.0",
+    "idb-keyval": "^6.3.0",
     "katex": "^0.19.1",
     "nativewind": "4.2.7",
     "pdf-lib": "^1.17.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.1",
+    "react-native-audio-api": "^1.0.1",
     "react-native-blob-util": "^1.2.0",
     "react-native-enriched-markdown": "^1.2.0",
     "react-native-gesture-handler": "~3.3.0",
@@ -58,5 +62,8 @@
     "web": "expo start --web",
     "lint": "expo lint"
   },
-  "private": true
+  "private": true,
+  "trustedDependencies": [
+    "react-native-enriched-markdown"
+  ]
 }

@@ -74,6 +74,8 @@ export function PdfPageSelector({
   onConfirm,
   readOnly = false,
   onlyPages,
+  maxPages = 20,
+  title = "Choose outline pages",
 }: {
   document: CourseDocument;
   token: string;
@@ -82,6 +84,8 @@ export function PdfPageSelector({
   onConfirm: (pages: number[]) => void;
   readOnly?: boolean;
   onlyPages?: number[];
+  maxPages?: number;
+  title?: string;
 }) {
   const insets = useSafeAreaInsets();
   const [pages, setPages] = useState(initialPages);
@@ -92,7 +96,7 @@ export function PdfPageSelector({
     setPages((current) =>
       current.includes(page)
         ? current.filter((item) => item !== page)
-        : current.length < 20
+        : current.length < maxPages
           ? [...current, page].sort((a, b) => a - b)
           : current,
     );
@@ -116,11 +120,7 @@ export function PdfPageSelector({
           <Ionicons name="arrow-back" size={24} color="#252522" />
         </Pressable>
         <Text className="text-xl font-bold flex-1">
-          {preview
-            ? `Page ${preview}`
-            : readOnly
-              ? "Course document"
-              : "Choose outline pages"}
+          {preview ? `Page ${preview}` : readOnly ? "Course document" : title}
         </Text>
       </View>
       {preview ? (
@@ -176,7 +176,7 @@ export function PdfPageSelector({
             <Text className="font-semibold text-zinc-800" numberOfLines={1}>
               {document.name}
             </Text>
-            {!readOnly ? (
+            {!readOnly && maxPages === 20 ? (
               <Text className="text-zinc-600">
                 Select the pages containing the scheme of work. Hold a page to
                 preview it.
@@ -185,7 +185,7 @@ export function PdfPageSelector({
             <Text className="text-sm text-zinc-500">
               {readOnly
                 ? `${data.length} pages`
-                : `${pages.length} of 20 selected`}
+                : `${pages.length} of ${maxPages} selected`}
             </Text>
           </View>
           <FlatList
@@ -198,7 +198,8 @@ export function PdfPageSelector({
             columnWrapperStyle={{ gap: 16 }}
             renderItem={({ item }) => {
               const checked = pages.includes(item);
-              const disabled = !readOnly && !checked && pages.length >= 20;
+              const disabled =
+                !readOnly && !checked && pages.length >= maxPages;
               return (
                 <View style={{ width: "47.5%" }}>
                   <Pressable

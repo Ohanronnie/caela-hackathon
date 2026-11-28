@@ -10,6 +10,12 @@ export type CourseDocument = {
   pageCount: number;
   schemePages?: number[];
   localUri?: string;
+  isPublic?: boolean;
+  challengeDocumentId?: string | null;
+  sourceDocumentId?: string | null;
+  courseName?: string | null;
+  courseCode?: string | null;
+  course?: { name: string; code: string } | null;
 };
 
 export type LocalCourseDocument = CourseDocument & {
@@ -65,6 +71,6 @@ export const pageSource = (
   token: string,
   large = false,
 ) => ({
-  uri: `${baseUrl}/documents/${id}/pages/${page}?large=${large}`,
-  headers: { Authorization: `Bearer ${token}` },
+  uri: `${baseUrl}/documents/${token ? "" : "public/"}${id}/pages/${page}?large=${large}`,
+  ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
 });

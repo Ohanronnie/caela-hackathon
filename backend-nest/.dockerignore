@@ -5,3 +5,5 @@ dist
 !.env.example
 src/generated
 .git
+**/._*
+**/.DS_Store

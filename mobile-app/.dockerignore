@@ -6,3 +6,5 @@ dist
 ios
 android
 .git
+**/._*
+**/.DS_Store

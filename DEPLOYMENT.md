@@ -7,9 +7,9 @@ The checkout on the Ubuntu server is `/opt/caela-hackathon`. Runtime secrets liv
 Build and start using Docker Compose:
 
 ```sh
-docker compose --env-file .env.production -f compose.production.yaml build backend
-docker compose --env-file .env.production -f compose.production.yaml build web
-docker compose --env-file .env.production -f compose.production.yaml up -d --wait
+sudo docker compose --env-file .env.production -f compose.production.yaml build backend
+sudo docker compose --env-file .env.production -f compose.production.yaml build web
+sudo docker compose --env-file .env.production -f compose.production.yaml up -d --wait
 ```
 
 Compose applies migrations before starting the backend. PostgreSQL data persists in the `caela-hackathon_postgres-data` volume. The existing `caela-proxy` Docker network connects the app to Caddy; neither the app nor its database exposes public container ports.
@@ -19,9 +19,9 @@ Caddy configuration is `/opt/drift/deploy/aws/Caddyfile`. Route `api.caela.rxnni
 The previous API and landing containers are stopped, with their data retained. To restore them:
 
 ```sh
-docker start caela-api-1 caela-landing-landing-1
-cp /opt/caela-hackathon/Caddyfile.previous /opt/drift/deploy/aws/Caddyfile
-docker exec drift-caddy-1 caddy reload --config /etc/caddy/Caddyfile
+sudo docker start caela-api-1 caela-landing-landing-1
+sudo cp /opt/caela-hackathon/Caddyfile.previous /opt/drift/deploy/aws/Caddyfile
+sudo docker exec drift-caddy-1 caddy reload --config /etc/caddy/Caddyfile
 ```
 
 The previous Caddy configuration was saved immediately before deployment. Review it before rollback if other domains have changed since then.

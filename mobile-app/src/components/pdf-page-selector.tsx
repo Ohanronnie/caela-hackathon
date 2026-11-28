@@ -1,7 +1,14 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Image } from "expo-image";
-import { useState } from "react";
-import { FlatList, Pressable, ScrollView, View } from "react-native";
+import { useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  FlatList,
+  Platform,
+  Pressable,
+  ScrollView,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "./text";
 import { pageSource, type CourseDocument } from "@/lib/documents";
@@ -11,17 +18,51 @@ function PageImage({
   documentId,
   page,
   token,
+  isPublic = false,
   large = false,
   localUri,
 }: {
   documentId: string;
   page: number;
   token: string;
+  isPublic?: boolean;
   large?: boolean;
   localUri?: string;
 }) {
-  const [failed, setFailed] = useState(false);
+  const [failedSource, setFailedSource] = useState<string>();
   const [attempt, setAttempt] = useState(0);
+  const [webImage, setWebImage] = useState<{ source: string; uri: string }>();
+  const imageToken = isPublic ? "" : token;
+  const source = pageSource(documentId, page, imageToken, large);
+  const sourceKey = `${source.uri}|${imageToken}`;
+  const webUri = webImage?.source === sourceKey ? webImage.uri : undefined;
+  const failed = failedSource === sourceKey;
+  useEffect(() => {
+    if (localUri || Platform.OS !== "web") return;
+    let objectUrl: string | undefined;
+    let cancelled = false;
+    fetch(source.uri, {
+      headers: imageToken
+        ? { Authorization: `Bearer ${imageToken}` }
+        : undefined,
+    })
+      .then((response) => {
+        if (!response.ok) throw new Error("Could not load PDF page.");
+        return response.blob();
+      })
+      .then((blob) => {
+        objectUrl = URL.createObjectURL(blob);
+        if (cancelled) URL.revokeObjectURL(objectUrl);
+        else setWebImage({ source: sourceKey, uri: objectUrl });
+      })
+      .catch(() => {
+        if (!cancelled) setFailedSource(sourceKey);
+      });
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [localUri, source.uri, sourceKey, imageToken, attempt]);
   return (
     <View
       style={{ width: "100%", aspectRatio: 0.707, backgroundColor: "#F5F6FB" }}
@@ -31,15 +72,25 @@ function PageImage({
           key={attempt}
           uri={localUri}
           page={page}
-          onError={() => setFailed(true)}
+          onError={() => setFailedSource(sourceKey)}
         />
+      ) : Platform.OS === "web" && !webUri ? (
+        <View
+          style={{ flex: 1, alignItems: "center", justifyContent: "center" }}
+        >
+          {!failed ? <ActivityIndicator color="#7848FF" /> : null}
+        </View>
       ) : (
         <Image
           key={attempt}
-          source={pageSource(documentId, page, token, large)}
+          source={
+            webUri
+              ? { uri: webUri }
+              : pageSource(documentId, page, token, large)
+          }
           style={{ width: "100%", height: "100%" }}
           contentFit="contain"
-          onError={() => setFailed(true)}
+          onError={() => setFailedSource(sourceKey)}
           accessibilityLabel={`PDF page ${page}`}
         />
       )}
@@ -48,7 +99,7 @@ function PageImage({
           accessibilityRole="button"
           accessibilityLabel={`Retry page ${page}`}
           onPress={() => {
-            setFailed(false);
+            setFailedSource(undefined);
             setAttempt(attempt + 1);
           }}
           style={{
@@ -136,6 +187,7 @@ export function PdfPageSelector({
               localUri={document.localUri}
               page={preview}
               token={token}
+              isPublic={document.isPublic}
               large
             />
           </ScrollView>
@@ -226,6 +278,7 @@ export function PdfPageSelector({
                         localUri={document.localUri}
                         page={item}
                         token={token}
+                        isPublic={document.isPublic}
                       />
                     </View>
                     <View className="flex-row items-center justify-between mt-3">

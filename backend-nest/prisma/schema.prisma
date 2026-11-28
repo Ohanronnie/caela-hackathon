@@ -1,0 +1,56 @@
+generator client {
+  provider = "prisma-client"
+  output = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id String @id @default(uuid())
+  email String @unique
+  passwordHash String
+  createdAt DateTime @default(now())
+  sessions Session[]
+  courses Course[]
+  documents Document[]
+}
+
+model Course {
+  id String @id @default(uuid())
+  name String
+  code String
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  document Document?
+  @@unique([userId, code])
+}
+
+model Document {
+  id String @id @default(uuid())
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  courseId String? @unique
+  course Course? @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  name String
+  original Bytes
+  pageCount Int
+  schemePages Int[] @default([])
+  schemePdf Bytes?
+  createdAt DateTime @default(now())
+  @@index([userId])
+}
+
+model Session {
+  id String @id @default(uuid())
+  tokenHash String @unique
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  @@index([userId])
+  @@index([expiresAt])
+}
